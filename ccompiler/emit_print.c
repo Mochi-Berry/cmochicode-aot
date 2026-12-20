@@ -132,9 +132,9 @@ void emit_console(Emit *em, CmcNode **args, int nargs, int to_stderr) {
             b_put(&fmt, " ");
         }
         EStr e = emit_expr(em, args[i]);
+        char tname[32];
         if (expr_has_side_effect(args[i])) {
             /* sequence side effects left-to-right: store in a typed temp first */
-            char tname[32];
             snprintf(tname, sizeof tname, "__arg%d", em->tmp++);
             const char *ty = cmc_type_name(e.type);
             if (e.type == CT_VOID) ty = "int";

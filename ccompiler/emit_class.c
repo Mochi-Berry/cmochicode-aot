@@ -229,6 +229,11 @@ const char *emit_class_method(Emit *em, CmcNode *cls, CmcProp *pr,
     return fnname;
 }
 
+static int class_strctx_lookup(const char **sc, int snn, const char *f) {
+    for (int i = 0; i < snn; i++) if (strcmp(sc[i], f) == 0) return 1;
+    return 0;
+}
+
 void emit_class(Emit *em, CmcNode *n) {
     /* 1. discover fields from `this.x = ...` across every method body */
     const char **fnames = NULL; CmcNode **fvals = NULL; int nn = 0, cap = 0;
@@ -236,10 +241,6 @@ void emit_class(Emit *em, CmcNode *n) {
     /* 1b. fields used in a string context are const char * no matter the init */
     const char **sc = NULL; int snn = 0, scap = 0;
     for (int i = 0; i < n->nprops; i++) class_strctx(n->props[i].value, &sc, &snn, &scap);
-    int strctx(const char *f) {
-        for (int i = 0; i < snn; i++) if (strcmp(sc[i], f) == 0) return 1;
-        return 0;
-    }
     /* 2. reuse the assignment rhs nodes so cmc_register_shape() infers real types */
     CmcNode *fake = (CmcNode *)cmc_arena_alloc(em->ctx->arena, sizeof(CmcNode));
     memset(fake, 0, sizeof(*fake));
@@ -248,7 +249,7 @@ void emit_class(Emit *em, CmcNode *n) {
     fake->props = (CmcProp *)cmc_arena_alloc(em->ctx->arena, sizeof(CmcProp) * (nn ? nn : 1));
     for (int i = 0; i < nn; i++) {
         CmcNode *v = fvals[i];
-        if (strctx(fnames[i]) && v && !(v->kind == N_STR || v->kind == N_TEMPLATE)) {
+        if (class_strctx_lookup(sc, snn, fnames[i]) && v && !(v->kind == N_STR || v->kind == N_TEMPLATE)) {
             /* used in a string concat but init isn't a literal -> force const char * */
             CmcNode *sv = (CmcNode *)cmc_arena_alloc(em->ctx->arena, sizeof(CmcNode));
             memset(sv, 0, sizeof(*sv));

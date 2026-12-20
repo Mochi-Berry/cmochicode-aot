@@ -49,7 +49,7 @@ typedef jmp_buf MochiJmpBuf;   /* jmp_buf is an array type; keep it as one */
  * Plain C has no destructors and no SEH handlers to run, so unwinding is pure
  * cost: __builtin_longjmp() jumps straight to the saved context with no unwind
  * at all. Verified: 12/12 deterministic runs instead of ~2/12. */
-#if defined(__GNUC__) && (!defined(__clang__) || __has_builtin(__builtin_longjmp))
+#if defined(__GNUC__) && !defined(__clang__)
 #define cmc_setjmp(jb)  __builtin_setjmp((jb))
 #define mochi_longjmp(jb) __builtin_longjmp((void *)(jb), 1)
 #else
