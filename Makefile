@@ -76,6 +76,22 @@ check: cmochi
 	  $(CC) -std=c99 -O2 -s -I runtime build/$$name.c -o build/$$name.exe -lm $(DL_LIBS) || exit 1; \
 	done
 	@echo "OK: all examples transpiled + compiled."
+	@$(MAKE) --no-print-directory voltest
+
+# Emitter correctness gate: the setjmp `volatile` rule must apply only inside
+# try/catch subtrees. Volatile-over-application is a ~2 ms regression on a 1M
+# loop, so this runs as its own target and is part of `make check`.
+voltest: cmochi
+	bash test/test_volatile.sh ./cmochi.exe
+
+# Node-oracle regression over examples/ + probe/ (bash port of
+# bench/regress.py, so it runs without Python). Deliberately NOT part of
+# `check`: it reports 3 pre-existing CCFAILs on optional chaining over
+# mochi_val (`o?.a` where o is a boxed value) that are unrelated to the
+# emitter passes and would make `check` permanently red. Run `make regress`
+# to see the current baseline.
+regress: cmochi
+	bash test/regress.sh all
 
 ffi-demo:
 	@mkdir -p build
@@ -84,4 +100,4 @@ ffi-demo:
 clean:
 	rm -f cmochi.exe build/*.c build/*.exe build/demoffi.dll
 
-.PHONY: module app check ffi-demo clean
+.PHONY: module app check voltest regress ffi-demo clean

@@ -191,6 +191,20 @@ EStr emit_member_field(Emit *em, EStr o, CmcNode *obj_node, const char *prop, in
         /* object/array fields hold POINTERS: member_base must use `->` */
         return estr(b.s, t, 0, (t == CT_OBJ || t == CT_ARR) ? 1 : 0, inner_sn);
     }
+    /* A member read on a boxed dynamic value has no runtime accessor: the
+     * runtime exposes mochi_val_num/str/bool/json/length but nothing that
+     * reads a field by name, and the box is a tagged union, not a struct
+     * pointer. Emitting `o->a` here produced C that failed to compile with a
+     * message far from the JS cause. Refuse it by name instead. */
+    if (o.type == CT_MOCHI_VAL) {
+        fprintf(stderr,
+            "cmochi: error: cannot read property '%s' of a dynamic value — "
+            "cmochicode has no runtime field accessor for boxed values\n"
+            "           (give the object a known shape, or destructure it "
+            "where its fields are statically known)\n",
+            prop);
+        exit(1);
+    }
     Buf b; b_init(&b);
     member_base(em, &b, o);
     b_put(&b, prop);

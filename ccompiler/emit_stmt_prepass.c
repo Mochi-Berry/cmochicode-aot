@@ -94,12 +94,30 @@ static void acc64_add(const char *name) {
     if (!name || is_acc64(name)) return;
     if (g_acc64_n < 512) g_acc64[g_acc64_n++] = name;
 }
+/* `s = s + i` is the same accumulation as `s += i`, but it arrives as a plain
+ * N_ASSIGN with an N_BIN on the right. Only the expanded forms were detected,
+ * so idiomatic JS spilled into a 32-bit accumulator and wrapped at 2^31
+ * (`s += i` over 1M iterations printed 1783293664 instead of 499999500000).
+ * Match the self-referential shape exactly; anything else is left alone. */
+static int assign_is_self_accum(CmcNode *s) {
+    CmcNode *b;
+
+    if (!s || s->kind != N_ASSIGN || s->op != TK_EQ) return 0;
+    if (!s->lhs || s->lhs->kind != N_IDENT || !s->lhs->name) return 0;
+    b = s->rhs;
+    if (!b || b->kind != N_BIN) return 0;
+    if (b->op != TK_PLUS && b->op != TK_MINUS && b->op != TK_STAR) return 0;
+    if (!b->lhs || b->lhs->kind != N_IDENT || !b->lhs->name) return 0;
+    return strcmp(b->lhs->name, s->lhs->name) == 0;
+}
+
 static void collect_acc64(CmcNode *s) {
     if (!s) return;
     if (s->kind == N_EXPRSTMT && s->lhs) { collect_acc64(s->lhs); return; }
     if (s->kind == N_ASSIGN && s->lhs && s->lhs->kind == N_IDENT &&
         (s->op == TK_PLUSEQ || s->op == TK_MINUSEQ || s->op == TK_STAREQ))
         acc64_add(s->lhs->name);
+    if (assign_is_self_accum(s)) acc64_add(s->lhs->name);
     if (s->kind == N_UPDATE && s->lhs && s->lhs->kind == N_IDENT) acc64_add(s->lhs->name);
     switch (s->kind) {
         case N_IF: collect_acc64(s->cons); collect_acc64(s->alt); break;
@@ -165,9 +183,35 @@ static void vol_collect_assign(CmcNode *n, const char **names, int *cnt) {
         default: return;
     }
 }
+/* Walk the tree looking for try statements; only assignments inside a
+ * try/catch subtree are subject to the setjmp rule. A plain loop must not be
+ * forced into memory, which is what happened when vol_pass scanned the whole
+ * body: every accumulator became `volatile` and the optimiser could not keep
+ * it in a register (measured ~2 ms vs ~0 ms for the same loop). Functions and
+ * arrows are skipped - they have their own frame and their own vol_pass. */
+static void vol_scan_try(CmcNode *n, const char **names, int *cnt) {
+    int i;
+
+    if (!n) return;
+    switch (n->kind) {
+        case N_TRY:
+            vol_collect_assign(n->stmt, names, cnt);
+            vol_collect_assign(n->alt, names, cnt);
+            return;
+        case N_BLOCK: for (i = 0; i < n->nstmts; i++) vol_scan_try(n->stmts[i], names, cnt); return;
+        case N_IF:  vol_scan_try(n->cons, names, cnt); vol_scan_try(n->alt, names, cnt); return;
+        case N_WHILE: case N_DOWHILE: case N_FOROF:
+            vol_scan_try(n->stmt, names, cnt); return;
+        case N_FOR: vol_scan_try(n->stmt, names, cnt); return;
+        case N_VAR: for (i = 0; i < n->nstmts; i++) vol_scan_try(n->stmts[i], names, cnt); return;
+        case N_FUNC: case N_CLASS: case N_ARROW: return;  /* own frame, own pass */
+        default: return;
+    }
+}
+
 void vol_pass(Emit *em, CmcNode *block) {
     em->vol_n = 0;
-    vol_collect_assign(block, em->vol_names, &em->vol_n);
+    vol_scan_try(block, em->vol_names, &em->vol_n);
 }
 static int is_vol(Emit *em, const char *name) {
     for (int i = 0; i < em->vol_n; i++) if (strcmp(em->vol_names[i], name) == 0) return 1;

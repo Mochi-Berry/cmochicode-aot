@@ -177,7 +177,8 @@ void emit_var_decl(Emit *em, CmcNode *n) {
             char *va = vol_decl_type(em, name, t, NULL);
             if (va) { e_linef(em, "%s %s = %s;", va, name, t == CT_STR ? "NULL" : (t == CT_OBJ ? "NULL" : "0")); free(va); }
             else if (t == CT_STR) e_linef(em, "const char *%s = NULL;", name);
-            else e_linef(em, "double %s = 0;", name);
+            else e_linef(em, "%s %s = 0;",
+                         t == CT_DOUBLE ? "double" : cmc_type_name(t), name);
             continue;
         }
         if (d->rhs->kind == N_CALL && d->rhs->obj && d->rhs->obj->kind == N_IDENT &&

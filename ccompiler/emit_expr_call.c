@@ -399,6 +399,16 @@ EStr emit_call(Emit *em, CmcNode *n) {
                     b_putf(&kb, "mochi_array_entries(%s)", a.code);
                     return estr(kb.s, CT_ARR, 0, 1, NULL);
                 }
+                /* Neither a shaped object nor an array: falling through used
+                 * to emit `Object->keys(mochi_val_num(r))`, which is not C
+                 * (`Object` is not a variable). Refuse it by name. */
+                fprintf(stderr,
+                    "cmochi: error: Object.%s() needs an object with a known "
+                    "shape or an array\n"
+                    "           (this argument is a dynamic value, whose keys "
+                    "have no runtime enumeration path)\n",
+                    prop);
+                exit(1);
             }
         }
         /* object shorthand method call: inline the lifted static fn */
